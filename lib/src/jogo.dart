@@ -4,26 +4,35 @@ import 'dart:io';
 import 'pergunta.dart';
 import 'perguntas.dart';
 
-/// Guarda o nome e a pontuação de uma partida (usado no ranking).
+/// Quantidade de perguntas sorteadas no modo misto.
+const int questoesMisto = 10;
+
+/// Arquivo onde o ranking fica salvo entre execuções do programa.
+const String arquivoRanking = 'ranking.json';
+
+/// Guarda o nome, a pontuação e o nível de uma partida (usado no ranking).
 class Resultado {
   final String jogador;
   final int acertos;
   final int total;
+  final String nivel;
 
-  Resultado(this.jogador, this.acertos, this.total);
+  Resultado(this.jogador, this.acertos, this.total, this.nivel);
 
-  Map<String, dynamic> toJson() =>
-      {'jogador': jogador, 'acertos': acertos, 'total': total};
+  Map<String, dynamic> toJson() => {
+        'jogador': jogador,
+        'acertos': acertos,
+        'total': total,
+        'nivel': nivel,
+      };
 
   factory Resultado.fromJson(Map<String, dynamic> json) => Resultado(
         json['jogador'] as String,
         json['acertos'] as int,
         json['total'] as int,
+        json['nivel'] as String? ?? 'Misto',
       );
 }
-
-/// Arquivo onde o ranking fica salvo entre execuções do programa.
-const String arquivoRanking = 'ranking.json';
 
 /// Carrega o ranking salvo. Se o arquivo não existir ou estiver
 /// corrompido, começa com um ranking vazio.
@@ -67,6 +76,35 @@ String lerResposta() {
   }
 }
 
+/// Mostra o menu de dificuldade e devolve a opção escolhida (1 a 4).
+int lerOpcaoNivel() {
+  print('\nEscolha a dificuldade:');
+  print('  1) Fácil');
+  print('  2) Médio');
+  print('  3) Difícil');
+  print('  4) Misto ($questoesMisto perguntas sorteadas de todos os níveis)');
+  while (true) {
+    stdout.write('Opção (1-4): ');
+    final entrada = stdin.readLineSync()?.trim() ?? '';
+    if (['1', '2', '3', '4'].contains(entrada)) return int.parse(entrada);
+    print('Opção inválida. Digite um número de 1 a 4.');
+  }
+}
+
+String nomeDoNivel(int opcao) =>
+    opcao == 4 ? 'Misto' : Dificuldade.values[opcao - 1].rotulo;
+
+/// Seleciona e embaralha as perguntas conforme o nível escolhido.
+List<Pergunta> selecionarPerguntas(int opcao) {
+  if (opcao == 4) {
+    return (List<Pergunta>.from(perguntas)..shuffle())
+        .take(questoesMisto)
+        .toList();
+  }
+  final nivel = Dificuldade.values[opcao - 1];
+  return perguntas.where((p) => p.dificuldade == nivel).toList()..shuffle();
+}
+
 void mostrarPergunta(int numero, int total, Pergunta p) {
   print('\n── Pergunta $numero de $total ──');
   print(p.enunciado);
@@ -87,9 +125,8 @@ String mensagemFinal(String nome, int acertos, int total) {
   return 'Ah não, $nome... Volte à Floresta Kokiri e estude mais a lenda!';
 }
 
-/// Joga uma rodada completa e devolve o número de acertos.
-int jogarRodada(String nome) {
-  final lista = List<Pergunta>.from(perguntas)..shuffle(); // extra: embaralha
+/// Joga uma rodada com as perguntas recebidas e devolve o número de acertos.
+int jogarRodada(String nome, List<Pergunta> lista) {
   var acertos = 0;
 
   for (var i = 0; i < lista.length; i++) {
@@ -115,7 +152,7 @@ void mostrarRanking(List<Resultado> ranking) {
   final limite = ordenado.length < 10 ? ordenado.length : 10;
   for (var i = 0; i < limite; i++) {
     final r = ordenado[i];
-    print('  ${i + 1}. ${r.jogador} — ${r.acertos}/${r.total}');
+    print('  ${i + 1}. ${r.jogador} — ${r.acertos}/${r.total} (${r.nivel})');
   }
 }
 
@@ -145,14 +182,18 @@ void executarJogo() {
 
   final ranking = carregarRanking();
   do {
-    final acertos = jogarRodada(nome);
-    final total = perguntas.length;
+    final opcao = lerOpcaoNivel();
+    final nivel = nomeDoNivel(opcao);
+    final lista = selecionarPerguntas(opcao);
 
-    print('\n══════════ RESULTADO ══════════');
+    final acertos = jogarRodada(nome, lista);
+    final total = lista.length;
+
+    print('\n══════════ RESULTADO ($nivel) ══════════');
     print('$nome, você acertou $acertos de $total perguntas.');
     print(mensagemFinal(nome, acertos, total));
 
-    ranking.add(Resultado(nome, acertos, total));
+    ranking.add(Resultado(nome, acertos, total, nivel));
     salvarRanking(ranking);
     mostrarRanking(ranking);
   } while (querJogarNovamente());
